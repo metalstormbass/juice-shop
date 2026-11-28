@@ -8,7 +8,7 @@ finding that passes all remediation checks.
 ## 1. Scan source dependencies
 
 - A clean checkout goes to Grype v0.121.3 as a directory. Grype catalogs source
-  dependencies, including the root and frontend npm lockfiles. The workflow
+  dependencies using npm lockfiles present in the checkout. The workflow
   does not build or scan a container image.
 - Grype emits JSON and does not fail the scan solely because of advisory severity.
   The workflow selects Critical matches with npm package type, including
@@ -44,9 +44,9 @@ The workflow requires an exact numeric version listed by Grype. In each npm
 project with a matching affected lockfile entry, it pins a direct dependency or
 adds an npm override for a transitive dependency. When both a direct pin and a
 nested fix are needed, the override references the direct pin. A conflicting
-existing override requires manual review. npm regenerates the affected lockfiles with
-lifecycle scripts disabled. When no matching project can be updated, no PR is
-produced.
+existing override requires manual review. npm regenerates the affected lockfiles
+with lifecycle scripts disabled. Projects without a lockfile are skipped.
+When no matching project can be updated, no PR is produced.
 
 ## 3. Validate the actual patch
 
@@ -61,9 +61,10 @@ produced.
    returns a compatibility decision and supporting evidence.
    A rejected update ends that candidate.
 3. **Build and tests.** The workflow restricts the diff to the root and frontend
-   npm manifests and lockfiles. It runs npm ci in both projects, npm run build,
-   npm run lint, and npm test. The npm test command covers frontend,
-   server, and API tests. It then compares the final tracked diff with the
+   npm manifests and lockfiles. It runs npm ci at the root, whose postinstall
+   script installs the frontend dependencies, followed by npm run build,
+   npm run lint, and npm test. The npm test command covers frontend, server,
+   and API tests. It then compares the final tracked diff with the
    reviewed patch. Every check must pass before the patch and evidence can be
    uploaded for publication.
 

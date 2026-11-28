@@ -119,6 +119,7 @@ jobs:
 
           for project in . frontend; do
             lock="$project/package-lock.json"
+            [[ -f "$lock" ]] || continue
             affected=$(jq -ce --arg pkg "$package" --argjson versions "$(jq -c .versions <<< "$FINDING")" '
               [.packages | to_entries[] | select(
                 ((.key == ("node_modules/" + $pkg)) or (.key | endswith("/node_modules/" + $pkg)))
@@ -229,11 +230,10 @@ jobs:
             jq -r '.evidence' "$review"
           } > "$result/body.md"
           echo 'approved=true' >> "$GITHUB_OUTPUT"
-      - name: Install locked dependencies, build, lint, and test
+      - name: Install dependencies, build, lint, and test
         if: steps.review.outputs.approved == 'true'
         run: |
           npm ci
-          npm ci --prefix frontend
           npm run build
           npm run lint
           npm test
@@ -304,7 +304,7 @@ jobs:
               git push origin "HEAD:refs/heads/$branch"
             fi
 
-            printf '\n## Verification\n\nGrype source rescan cleared this advisory for the package. Locked installs, build, lint, and npm test passed.\n\n[Workflow run](%s/%s/actions/runs/%s)\n' \
+            printf '\n## Verification\n\nGrype source rescan cleared this advisory for the package. Dependency installation, build, lint, and npm test passed.\n\n[Workflow run](%s/%s/actions/runs/%s)\n' \
               "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> "$result/body.md"
             gh pr create --base "$BASE" --head "$branch" --title "$title" --body-file "$result/body.md" >> "$GITHUB_STEP_SUMMARY"
           done
