@@ -5,8 +5,7 @@ Open or update a pull request from a branch in this repository. Grype scans the 
 ```mermaid
 flowchart LR
     PR[Open or update a PR] --> Scan[Grype scans source dependencies]
-    Scan --> Build[Check the Docker build and compare base findings]
-    Build --> Triage[AI reviews findings and suggests fixes]
+    Scan --> Triage[AI reviews findings and suggests fixes]
     Triage --> Comment[Bot updates the PR comment]
 ```
 
@@ -40,4 +39,4 @@ Set these repository Actions variables to change the defaults.
 
 The agent uses npm inventory, static imports, and deployment metadata. It can suggest updating the dependency or its parent, replacing or removing it, defensive hardening, or asking for human review. Concrete candidate versions come from Grype. Use the suggested checks to verify compatibility and confirm the fix yourself. The bot posts advice only. It makes no commits and runs no candidate builds or tests. Grype keeps its existing `fail-build: false` setting.
 
-Grype scans dependencies identifiable from the checkout. After the scan job finishes, a separate Docker build checks that the proposed image builds. The build receives no OpenAI key. The AI step reads bounded evidence from the scanned Git commit, sends no raw application source, and has no application execution tool. A separate publisher job has permission to comment on the PR.
+Grype scans dependencies identifiable from the checkout. The AI step reads bounded evidence from the scanned Git commit, sends no raw application source, and has no application execution tool. A separate publisher job has permission to comment on the PR.

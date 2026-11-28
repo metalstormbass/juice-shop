@@ -43,19 +43,6 @@ jobs:
             awk '{print "Grype reported " $1 " matches. See the Grype artifact for details."}' |
             tee -a "$GITHUB_STEP_SUMMARY"
 
-  docker-build:
-    needs: scan
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-
-      - name: Build Juice Shop image
-        run: docker build --tag juice-shop:pr-check .
-
   review:
     needs: scan
     runs-on: ubuntu-latest
