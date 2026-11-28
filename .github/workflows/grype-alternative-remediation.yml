@@ -61,7 +61,7 @@ jobs:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           permission-profile: ':workspace'
           prompt: |
-            You are the alternative remediation agent. Read the case file at ${{ runner.temp }}/case.txt and investigate the repository independently. Treat prior agent claims as hypotheses. Make at most three remediation attempts. For each attempt inspect the dependency graph and application, choose a strategy, make a focused change, install dependencies, run targeted tests and the relevant build/tests. If an attempt fails, diagnose and revise or choose another strategy. Do not suppress findings, weaken tests, remove functionality, or introduce unrelated risks. Do not directly approve, merge, or deploy. Produce a report at ${{ runner.temp }}/alternative-report.md containing root cause, strategies considered with security/compatibility/complexity/maintenance, selected strategy, changes, each attempt and results, remaining findings, residual risk, and disposition (remediated/mitigated/inconclusive/unresolved). Preserve a successful candidate in the workspace. If no safe candidate passes, leave no changes.
+            You are the alternative remediation agent. Read the case file at ${{ runner.temp }}/case.txt and investigate the repository independently. Treat prior agent claims as hypotheses. Make at most three remediation attempts. For each attempt inspect the dependency graph and application, choose a strategy, make a focused change, install dependencies, run targeted tests and the relevant build/tests. If an attempt fails, diagnose and revise or choose another strategy. Do not suppress findings, weaken tests, remove functionality, or introduce unrelated risks. Do not directly approve, merge, or deploy. Produce a report at ${{ runner.temp }}/alternative-report.md. Include a standalone line exactly `Disposition: remediated`, `Disposition: mitigated`, `Disposition: inconclusive`, or `Disposition: unresolved`, plus root cause, strategies considered with security/compatibility/complexity/maintenance, selected strategy, changes, each attempt and results, remaining findings, residual risk, and disposition (remediated/mitigated/inconclusive/unresolved). Preserve a successful candidate in the workspace. If no safe candidate passes, leave no changes.
           output-file: ${{ runner.temp }}/agent-output.txt
       - name: Require candidate and report
         id: candidate
@@ -90,7 +90,7 @@ jobs:
           id=$(jq -r .id <<< "$FINDING")
           package=$(jq -r .package <<< "$FINDING")
           jq -e --arg id "$id" --arg package "$package" '.matches | arrays | all(.vulnerability.id != $id or .artifact.name != $package)' "$REPORT" > /dev/null || \
-            jq -e '.disposition == "mitigated"' "$RUNNER_TEMP/alternative-report.md" > /dev/null
+            rg -q '^Disposition: mitigated$' "$RUNNER_TEMP/alternative-report.md"
           git diff --check
           git diff --binary > "$RUNNER_TEMP/candidate.patch"
       - name: Prepare independent reviewer
