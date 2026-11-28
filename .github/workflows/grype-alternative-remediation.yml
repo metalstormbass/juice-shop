@@ -61,8 +61,8 @@ jobs:
         env:
           OUTCOME: ${{ toJSON(matrix.outcome) }}
         run: |
-          printf '%s\n' "$OUTCOME" > "$RUNNER_TEMP/case.json"
-          test -s "$RUNNER_TEMP/case.json"
+          printf '%s\n' "$OUTCOME" > case.json
+          test -s case.json
       - name: Alternative remediation, maximum three attempts
         uses: openai/codex-action@4aac6da4b686168e147798ca841cf64ff0f027b8
         with:
