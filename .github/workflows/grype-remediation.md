@@ -1,97 +1,42 @@
-# Grype dependency remediation
+# Grype remediation workflows
 
-[The workflow](grype-remediation.yml) runs on demand from the repository’s default
-branch. In GitHub, open **Actions → Grype dependency remediation → Run workflow**.
-It scans the dispatched commit and opens a pull request for each critical npm
-finding that passes all remediation checks.
+Run **Grype dependency remediation** to scan source dependencies and propose the conventional dependency update. Run **Grype alternative remediation** when that path has no fix or its candidate was rejected. Both workflows run from the repository default branch. Set the `OPENAI_API_KEY` Actions secret.
 
-## 1. Scan source dependencies
+## Flow
 
-- A clean checkout goes to Grype v0.121.3 as a directory. Grype catalogs source
-  dependencies using npm lockfiles present in the checkout. The workflow
-  does not build or scan a container image.
-- Grype emits JSON and does not fail the scan solely because of advisory severity.
-  The workflow selects Critical matches with npm package type, including
-  development and transitive dependencies. It groups matches by advisory ID and
-  package name and combines the affected and fixed versions.
-- The run summary shows the number of groups. An empty result ends the run
-  successfully. Each group gets its own validation job from a clean checkout,
-  with at most four jobs running in parallel. A failed job does not cancel its
-  siblings.
+```mermaid
+flowchart TD
+  A[Run conventional Grype scan] --> B[Group critical npm findings]
+  B --> C[Agent checks reachability and proposes listed fix]
+  C --> D[Apply candidate and rescan]
+  D --> E[Independent compatibility review]
+  E --> F[Install, build, lint and test]
+  F --> G[Open one PR per passing finding]
+  C -. no fix .-> H[Run alternative remediation]
+  E -. rejected .-> H
+  F -. failed .-> H
+  H --> I[Investigate prior attempts, graph and test evidence]
+  I --> J[Agent tries up to three focused alternatives]
+  J --> K[Full Grype rescan]
+  K --> L[Independent security and compatibility review]
+  L --> M[Install, build, lint and test]
+  M --> N[Upload candidate for human PR review]
+```
 
-## 2. Triage and prepare a fix
+## Conventional workflow
 
-The first read-only Codex agent receives the advisory ID, data source,
-description, package, affected versions, and Grype’s listed fixes. It inspects
-the repository for:
+The conventional workflow scans the checked out source tree with Grype. It groups critical npm matches by advisory and package. A read-only agent checks dependency paths, application call sites, runtime exposure, and fixed versions listed by Grype. The workflow tries a direct pin or npm override, rescans for the target advisory, and asks a second read-only agent to review production compatibility. Passing candidates must install, build, lint, and pass `npm test`. The publisher opens one PR per candidate with both agents’ evidence. It never merges PRs.
 
-- Direct and transitive dependency paths and where the package is used.
-- Runtime, build, or development usage and the relevant call sites.
-- Whether the affected functionality is reachable and which conditions would
-  need to hold for exposure.
-- The strength of the exposure evidence and what remains uncertain.
-- The smallest plausible Grype-listed fixed version that can be tried as a
-  direct pin or transitive override. The agent treats each finding as a
-  production security issue. Uncertain reachability and parent dependency
-  ranges are recorded for context. Both agents ignore training challenge behavior.
+## Alternative workflow
 
-The agent returns a fix decision, a candidate version, and evidence with file
-and line references. Its analysis is defensive and excludes payloads, exploit
-code, and reproduction steps. If no listed fix can be tried as a dependency-only
-update, the agent explains the blocker and the workflow stops that finding.
+Run **Grype alternative remediation** from Actions and provide the finding JSON, initial triage and attempted changes, reviewer feedback, dependency paths, and prior test results. The remediation agent independently verifies the evidence and can change application code, dependencies, configuration, or tests. It considers alternative versions and overrides, parent upgrades, refactoring, removal or replacement, authoritative backports, and controls that remove exploitation prerequisites. It gets at most three attempts and must record the outcome of each. Tests cannot be weakened and findings cannot be suppressed.
 
-The workflow requires an exact numeric version listed by Grype. In each npm
-project with a matching affected lockfile entry, it pins a direct dependency or
-adds an npm override for a transitive dependency. When both a direct pin and a
-nested fix are needed, the override references the direct pin. A conflicting
-existing override requires manual review. npm regenerates the affected lockfiles
-with lifecycle scripts disabled. Projects without a lockfile are skipped.
-When no matching project can be updated, no PR is produced.
+A candidate must clear the target advisory in a complete Grype source rescan, receive an independent compatibility review, install, build, lint, and pass `npm test`. The workflow uploads the patch, report, and review as an artifact for human review. It does not open, approve, or merge a PR. A mitigated finding must be reported as mitigated, with remaining exploitability and residual risk stated clearly.
 
-## 3. Validate the actual patch
+The report records root cause, alternatives and tradeoffs, selected strategy, changes, validation evidence, remaining findings, residual risk, and disposition. The separate reviewer verifies the candidate against application source and tests.
 
-1. **Rescan.** Grype scans the updated source with the same scanner version.
-   If it still reports the same advisory ID for the npm package, that candidate
-   cannot proceed.
-2. **Independent review.** A second read-only Codex agent inspects the actual
-   manifest and lockfile diff alongside the application’s call sites, build and
-   runtime requirements, and relevant test coverage. It evaluates compatibility
-   with supported production usage and flags material risks that remain
-   unresolved. The parent’s declared range is informational only. The agent
-   returns a compatibility decision and supporting evidence.
-   A rejected update ends that candidate.
-3. **Build and tests.** The workflow restricts the diff to the root and frontend
-   npm manifests and lockfiles. It runs npm ci at the root, whose postinstall
-   script installs the frontend dependencies, followed by npm run build,
-   npm run lint, and npm test. The npm test command covers frontend, server,
-   and API tests. It then compares the final tracked diff with the
-   reviewed patch. Every check must pass before the patch and evidence can be
-   uploaded for publication.
+## Checks and limits
 
-The rescan verifies the target advisory against the updated source dependency
-inventory. The compatibility review and tests provide evidence for the covered
-behavior. Container analysis, Cypress E2E, the challenge Refactoring Safety Net, and exhaustive runtime coverage are
-outside this workflow’s verification.
+`npm test` covers frontend, server, and API suites. These workflows do not run Cypress E2E, production container scans, or every supported Node version. Alternative candidates need those additional checks when their change affects those surfaces. Grype reports the full scan in the workflow artifacts, including vulnerabilities outside the target finding.
 
-## 4. Open the pull request
-
-- Only the publisher has GitHub contents and pull-request write permissions.
-  It downloads successful validation artifacts from the run, even when another
-  finding’s validation job failed.
-- The publisher rechecks the default branch tip and stops if it moved. It applies
-  each patch to the scanned commit, enforces the dependency-file scope and file
-  modes, and creates a DCO-signed commit.
-- Each advisory and package pair gets a stable branch. An open PR from that
-  branch is reused. An existing branch without an open PR is reused only when
-  it contains the equivalent patch on the scanned commit.
-- The PR contains the advisory and affected versions, the first agent’s triage
-  evidence, the second agent’s compatibility evidence, the verification checks
-  that passed, and a link to the workflow run. A maintainer can review and merge
-  it through the normal PR process.
-
-## Repository settings
-
-GitHub Actions must be enabled. Both agent steps use the repository
-`OPENAI_API_KEY` Actions secret. The repository setting **Allow GitHub Actions
-to create and approve pull requests** must be enabled for publication. The
-workflow requests write access only in its publishing job.
+GitHub Actions must be enabled. The conventional publisher needs the repository setting that allows Actions to create pull requests. The alternative workflow uses read-only repository permissions and publishes a candidate artifact only.

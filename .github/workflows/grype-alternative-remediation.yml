@@ -1,0 +1,137 @@
+name: Grype alternative remediation
+on:
+  workflow_dispatch:
+    inputs:
+      finding:
+        description: Grype finding JSON object
+        required: true
+        type: string
+      triage:
+        description: Initial triage and attempted fix details
+        required: true
+        type: string
+      reviewer_feedback:
+        description: Compatibility reviewer feedback
+        required: true
+        type: string
+      dependency_graph:
+        description: Relevant dependency paths
+        required: false
+        type: string
+      prior_results:
+        description: Prior build, runtime, and test results
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: grype-alternative-${{ github.run_id }}
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  remediate:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Prepare case file
+        env:
+          FINDING: ${{ inputs.finding }}
+          TRIAGE: ${{ inputs.triage }}
+          REVIEW: ${{ inputs.reviewer_feedback }}
+          GRAPH: ${{ inputs.dependency_graph }}
+          RESULTS: ${{ inputs.prior_results }}
+        run: |
+          jq -e 'type == "object" and (.id|type=="string") and (.package|type=="string")' <<< "$FINDING" > /dev/null
+          {
+            printf 'ORIGINAL FINDING\n%s\nINITIAL TRIAGE AND ATTEMPTS\n%s\nREVIEWER FEEDBACK\n%s\nDEPENDENCY GRAPH\n%s\nPRIOR RESULTS\n%s\n' \
+              "$FINDING" "$TRIAGE" "$REVIEW" "$GRAPH" "$RESULTS"
+          } > "$RUNNER_TEMP/case.txt"
+      - name: Alternative remediation, maximum three attempts
+        uses: openai/codex-action@4aac6da4b686168e147798ca841cf64ff0f027b8
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          permission-profile: ':workspace'
+          prompt: |
+            You are the alternative remediation agent. Read the case file at ${{ runner.temp }}/case.txt and investigate the repository independently. Treat prior agent claims as hypotheses. Make at most three remediation attempts. For each attempt inspect the dependency graph and application, choose a strategy, make a focused change, install dependencies, run targeted tests and the relevant build/tests. If an attempt fails, diagnose and revise or choose another strategy. Do not suppress findings, weaken tests, remove functionality, or introduce unrelated risks. Do not directly approve, merge, or deploy. Produce a report at ${{ runner.temp }}/alternative-report.md containing root cause, strategies considered with security/compatibility/complexity/maintenance, selected strategy, changes, each attempt and results, remaining findings, residual risk, and disposition (remediated/mitigated/inconclusive/unresolved). Preserve a successful candidate in the workspace. If no safe candidate passes, leave no changes.
+          output-file: ${{ runner.temp }}/agent-output.txt
+      - name: Require candidate and report
+        id: candidate
+        run: |
+          test -s "$RUNNER_TEMP/alternative-report.md" || { echo 'Agent did not produce the required report.'; exit 1; }
+          if git diff --quiet; then
+            echo 'candidate=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'candidate=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Rescan complete source tree
+        id: scan
+        if: steps.candidate.outputs.candidate == 'true'
+        uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7
+        with:
+          path: .
+          grype-version: v0.121.3
+          output-format: json
+          fail-build: false
+      - name: Check target advisory and capture patch
+        if: steps.candidate.outputs.candidate == 'true'
+        env:
+          FINDING: ${{ inputs.finding }}
+          REPORT: ${{ steps.scan.outputs.json }}
+        run: |
+          id=$(jq -r .id <<< "$FINDING")
+          package=$(jq -r .package <<< "$FINDING")
+          jq -e --arg id "$id" --arg package "$package" '.matches | arrays | all(.vulnerability.id != $id or .artifact.name != $package)' "$REPORT" > /dev/null || \
+            jq -e '.disposition == "mitigated"' "$RUNNER_TEMP/alternative-report.md" > /dev/null
+          git diff --check
+          git diff --binary > "$RUNNER_TEMP/candidate.patch"
+      - name: Prepare independent reviewer
+        if: steps.candidate.outputs.candidate == 'true'
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/grype-review-codex"
+          install -m 400 "$HOME/.codex/$GITHUB_RUN_ID.json" \
+            "$RUNNER_TEMP/grype-review-codex/$GITHUB_RUN_ID.json"
+      - name: Independent compatibility review
+        if: steps.candidate.outputs.candidate == 'true'
+        uses: openai/codex-action@4aac6da4b686168e147798ca841cf64ff0f027b8
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          safety-strategy: read-only
+          codex-home: ${{ runner.temp }}/grype-review-codex
+          prompt: |
+            Independently review the candidate diff and report in ${{ runner.temp }}/alternative-report.md against production functionality, dependency compatibility, security regressions, runtime support, and test coverage. Verify claims in source and tests. Do not approve speculative or unverified behavior. Write JSON to ${{ runner.temp }}/review.json with exactly {"approve":boolean,"evidence":"..."}. Approve only if the target vulnerability is removed or exploitability is demonstrably reduced, and the change has no unresolved material breakage or new security risk.
+          output-file: ${{ runner.temp }}/review.json
+          output-schema: |
+            {"type":"object","properties":{"approve":{"type":"boolean"},"evidence":{"type":"string"}},"required":["approve","evidence"],"additionalProperties":false}
+      - name: Verify candidate
+        if: steps.candidate.outputs.candidate == 'true'
+        env:
+          FINDING: ${{ inputs.finding }}
+        run: |
+          jq -e '.approve == true' "$RUNNER_TEMP/review.json" > /dev/null
+          npm ci
+          npm run build
+          npm run lint
+          npm test
+          git diff --binary | cmp - "$RUNNER_TEMP/candidate.patch"
+      - name: Prepare review artifact
+        if: steps.candidate.outputs.candidate == 'true'
+        run: |
+          mkdir "$RUNNER_TEMP/candidate"
+          git diff --binary > "$RUNNER_TEMP/candidate/change.patch"
+          cp "$RUNNER_TEMP/alternative-report.md" "$RUNNER_TEMP/candidate/report.md"
+          cp "$RUNNER_TEMP/review.json" "$RUNNER_TEMP/candidate/review.json"
+      - uses: actions/upload-artifact@v7
+        if: steps.candidate.outputs.candidate == 'true'
+        with:
+          name: alternative-remediation-candidate
+          path: ${{ runner.temp }}/candidate
+          if-no-files-found: error
