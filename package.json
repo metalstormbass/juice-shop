@@ -214,5 +214,8 @@
     "esbuild@0.28.1": true,
     "@scarf/scarf": false,
     "cypress@16.2.0": true
+  },
+  "overrides": {
+    "tar": "7.5.19"
   }
 }
