@@ -195,6 +195,9 @@ jobs:
           printf '%s\n' "$FINDING" >> "$RUNNER_TEMP/compatibility.md"
           cat "$RUNNER_TEMP/triage.json" >> "$RUNNER_TEMP/compatibility.md"
           mkdir -m 700 "$RUNNER_TEMP/grype-review-codex"
+          # Reuse the first agent's running proxy. Only its configuration directory changes.
+          install -m 400 "$HOME/.codex/$GITHUB_RUN_ID.json" \
+            "$RUNNER_TEMP/grype-review-codex/$GITHUB_RUN_ID.json"
       - name: Independently review compatibility
         if: steps.patch.outputs.ready == 'true'
         uses: openai/codex-action@4aac6da4b686168e147798ca841cf64ff0f027b8
