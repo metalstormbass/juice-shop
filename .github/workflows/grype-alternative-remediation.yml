@@ -57,6 +57,8 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Install locked dependencies
+        run: npm ci
       - name: Prepare case file
         env:
           OUTCOME: ${{ toJSON(matrix.outcome) }}
@@ -146,12 +148,26 @@ jobs:
           cp "$RUNNER_TEMP/review.json" "$RUNNER_TEMP/candidate/review.json"
           cp "$RUNNER_TEMP/case.json" "$RUNNER_TEMP/candidate/finding.json"
           cp "$RUNNER_TEMP/result.json" "$RUNNER_TEMP/candidate/result.json"
+      - name: Preserve escalation report
+        if: always() && steps.candidate.outputs.candidate != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/escalation"
+          cp case.json "$RUNNER_TEMP/escalation/" 2>/dev/null || true
+          cp alternative-report.md "$RUNNER_TEMP/escalation/" 2>/dev/null || true
+          cp alternative-result.json "$RUNNER_TEMP/escalation/" 2>/dev/null || true
+          cp escalation.md "$RUNNER_TEMP/escalation/" 2>/dev/null || true
       - uses: actions/upload-artifact@v7
-        if: steps.candidate.outputs.candidate == 'true'
+        if: always() && steps.candidate.outputs.candidate == 'true'
         with:
           name: alternative-remediation-candidate-${{ strategy.job-index }}
           path: ${{ runner.temp }}/candidate
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.candidate.outputs.candidate != 'true'
+        with:
+          name: alternative-remediation-escalation-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/escalation
+          if-no-files-found: ignore
 
   publish:
     needs: [collect, remediate]
