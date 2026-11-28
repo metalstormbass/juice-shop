@@ -1,0 +1,126 @@
+name: Grype scan
+
+on:
+  pull_request:
+
+concurrency:
+  group: grype-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build Juice Shop image
+        run: docker build --tag juice-shop:grype .
+
+      - name: Scan image with Grype
+        uses: anchore/scan-action@v7
+        with:
+          image: juice-shop:grype
+          output-format: json
+          output-file: ${{ runner.temp }}/grype.json
+          fail-build: false
+
+      - name: Upload Grype results
+        uses: actions/upload-artifact@v7
+        with:
+          name: grype-${{ github.sha }}
+          path: ${{ runner.temp }}/grype.json
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Summarize Grype results
+        shell: bash
+        env:
+          GRYPE_REPORT: ${{ runner.temp }}/grype.json
+        run: |
+          jq -e '.matches | arrays | length' "$GRYPE_REPORT" |
+            awk '{print "Grype reported " $1 " matches. See the Grype artifact for details."}' |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
+  review:
+    needs: scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Download proposed image scan
+        uses: actions/download-artifact@v7
+        with:
+          name: grype-${{ github.sha }}
+          path: ${{ runner.temp }}
+
+      - name: Check out the PR base
+        if: github.event_name == 'pull_request'
+        id: base-checkout
+        continue-on-error: true
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: sca-base-checkout
+          persist-credentials: false
+
+      - name: Build the base image
+        if: steps.base-checkout.outcome == 'success'
+        id: base-build
+        continue-on-error: true
+        run: docker build --tag juice-shop:grype-base sca-base-checkout
+
+      - name: Scan the base image
+        if: steps.base-build.outcome == 'success'
+        id: base-scan
+        continue-on-error: true
+        uses: anchore/scan-action@v7
+        with:
+          image: juice-shop:grype-base
+          output-format: json
+          output-file: ${{ runner.temp }}/grype-base.json
+          fail-build: false
+
+      - name: Upload base scan
+        if: steps.base-scan.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: grype-base-${{ github.event.pull_request.base.sha }}
+          path: ${{ runner.temp }}/grype-base.json
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Test the reporting implementation
+        run: python3 -B -m unittest discover -s scripts/sca
+
+      - name: Generate SCA review
+        shell: bash
+        env:
+          BASE_SCAN_OUTCOME: ${{ steps.base-scan.outcome }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          comparison=()
+          if [[ "$BASE_SCAN_OUTCOME" == success ]]; then
+            comparison=(--base "$RUNNER_TEMP/grype-base.json" --base-commit "$BASE_SHA")
+          elif [[ -n "$BASE_SHA" ]]; then
+            echo 'Base scan unavailable. See the base checkout, image build, and scan steps.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          python3 -I scripts/sca/report.py "$RUNNER_TEMP/grype.json" \
+            --commit "$GITHUB_SHA" --target juice-shop-image \
+            --output "$RUNNER_TEMP/sca-findings.json" --summary "$GITHUB_STEP_SUMMARY" \
+            "${comparison[@]}"
+
+      - name: Upload normalized findings
+        uses: actions/upload-artifact@v7
+        with:
+          name: sca-findings
+          path: ${{ runner.temp }}/sca-findings.json
+          if-no-files-found: error
+          overwrite: true
