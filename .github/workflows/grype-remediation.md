@@ -32,9 +32,8 @@ the repository for:
 - The strength of the exposure evidence and what remains uncertain.
 - The smallest plausible Grype-listed fixed version that can be tried as a
   direct pin or transitive override. The agent treats each finding as a
-  production security issue. Compatibility review evaluates uncertain
-  reachability and versions outside a parent package’s declared range.
-  Preserving training challenge behavior is outside the agents’ remit.
+  production security issue. Uncertain reachability and parent dependency
+  ranges are recorded for context. Both agents ignore training challenge behavior.
 
 The agent returns a fix decision, a candidate version, and evidence with file
 and line references. Its analysis is defensive and excludes payloads, exploit
@@ -43,8 +42,9 @@ update, the agent explains the blocker and the workflow stops that finding.
 
 The workflow requires an exact numeric version listed by Grype. In each npm
 project with a matching affected lockfile entry, it pins a direct dependency or
-adds an npm override for a transitive dependency. An existing override for the
-package requires manual review. npm regenerates the affected lockfiles with
+adds an npm override for a transitive dependency. When both a direct pin and a
+nested fix are needed, the override references the direct pin. A conflicting
+existing override requires manual review. npm regenerates the affected lockfiles with
 lifecycle scripts disabled. When no matching project can be updated, no PR is
 produced.
 
@@ -57,8 +57,8 @@ produced.
    manifest and lockfile diff alongside the application’s call sites, build and
    runtime requirements, and relevant test coverage. It evaluates compatibility
    with supported production usage and flags material risks that remain
-   unresolved. A version outside the parent’s declared range receives scrutiny.
-   The agent returns a compatibility decision and supporting evidence.
+   unresolved. The parent’s declared range is informational only. The agent
+   returns a compatibility decision and supporting evidence.
    A rejected update ends that candidate.
 3. **Build and tests.** The workflow restricts the diff to the root and frontend
    npm manifests and lockfiles. It runs npm ci in both projects, npm run build,
