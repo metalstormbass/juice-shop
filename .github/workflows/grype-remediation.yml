@@ -194,6 +194,7 @@ jobs:
           PROMPT
           printf '%s\n' "$FINDING" >> "$RUNNER_TEMP/compatibility.md"
           cat "$RUNNER_TEMP/triage.json" >> "$RUNNER_TEMP/compatibility.md"
+          mkdir -m 700 "$RUNNER_TEMP/grype-review-codex"
       - name: Independently review compatibility
         if: steps.patch.outputs.ready == 'true'
         uses: openai/codex-action@4aac6da4b686168e147798ca841cf64ff0f027b8
@@ -201,6 +202,7 @@ jobs:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           # Triage already removed runner sudo. Keep the reviewer sandbox read-only.
           safety-strategy: read-only
+          codex-home: ${{ runner.temp }}/grype-review-codex
           prompt-file: ${{ runner.temp }}/compatibility.md
           output-file: ${{ runner.temp }}/compatibility.json
           output-schema: |
