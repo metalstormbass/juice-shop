@@ -117,7 +117,11 @@ def scan_identity(report):
     platform = ((target.get('os'), target.get('architecture'), target.get('variant'))
                 if isinstance(target, dict) else None)
     if version and provenance and source_type and source_type != 'unknown':
-        return version, provenance, source_type, platform, fingerprint(descriptor.get('configuration'))
+        configuration = descriptor.get('configuration')
+        if isinstance(configuration, dict):
+            # The JSON destination differs by scan, but does not affect matching.
+            configuration = {key: value for key, value in configuration.items() if key != 'file'}
+        return version, provenance, source_type, platform, fingerprint(configuration)
     return None
 
 

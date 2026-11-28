@@ -64,6 +64,14 @@ class ReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             normalize({'matches': None})
 
+    def test_ignores_output_file_but_compares_matching_settings(self):
+        proposed, base = report(), report()
+        proposed['descriptor']['configuration'] = {'file': 'head.json', 'only-fixed': False}
+        base['descriptor']['configuration'] = {'file': 'base.json', 'only-fixed': False}
+        self.assertEqual(scan_identity(proposed), scan_identity(base))
+        base['descriptor']['configuration']['only-fixed'] = True
+        self.assertNotEqual(scan_identity(proposed), scan_identity(base))
+
     def test_cli_does_not_attribute_findings_to_pr_without_comparable_base(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp)
