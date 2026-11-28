@@ -137,9 +137,61 @@ jobs:
           git diff --binary > "$RUNNER_TEMP/candidate/change.patch"
           cp "$RUNNER_TEMP/alternative-report.md" "$RUNNER_TEMP/candidate/report.md"
           cp "$RUNNER_TEMP/review.json" "$RUNNER_TEMP/candidate/review.json"
+          cp "$RUNNER_TEMP/case.json" "$RUNNER_TEMP/candidate/finding.json"
+          cp "$RUNNER_TEMP/result.json" "$RUNNER_TEMP/candidate/result.json"
       - uses: actions/upload-artifact@v7
         if: steps.candidate.outputs.candidate == 'true'
         with:
-          name: alternative-remediation-candidate
+          name: alternative-remediation-candidate-${{ strategy.job-index }}
           path: ${{ runner.temp }}/candidate
           if-no-files-found: error
+
+  publish:
+    needs: [collect, remediate]
+    if: always() && needs.remediate.result != 'cancelled'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.collect.outputs.sha }}
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: alternative-remediation-candidate-*
+          path: ${{ runner.temp }}/candidates
+          merge-multiple: false
+      - name: Create PRs for validated candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          shopt -s nullglob
+          for candidate in "$RUNNER_TEMP"/candidates/alternative-remediation-candidate-*; do
+            result="$candidate/result.json"
+            finding="$candidate/finding.json"
+            id=$(jq -r .finding_id "$result")
+            package=$(jq -r .package "$result")
+            status=$(jq -r .status "$result")
+            [[ "$status" == REMEDIATED || "$status" == MITIGATED ]] || continue
+            title="security: remediate $id through dependency refactoring"
+            [[ "$status" == MITIGATED ]] && title="security: mitigate exploitability of $id"
+            key=$(printf '%s' "$id:$package" | sha256sum | cut -c1-16)
+            branch="grype-alternative/$key"
+            if [[ -n "$(gh pr list --head "$branch" --base "$BASE" --json url --jq '.[0].url // ""')" ]]; then continue; fi
+            git switch --detach "${{ needs.collect.outputs.sha }}"
+            git apply --index "$candidate/change.patch"
+            git commit -s -m "$title"
+            git push origin "HEAD:refs/heads/$branch"
+            {
+              cat "$candidate/report.md"
+              printf '\n## Independent review\n\n'
+              jq -r .evidence "$candidate/review.json"
+              printf '\n[Workflow run](%s/%s/actions/runs/%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            } > "$RUNNER_TEMP/pr-body.md"
+            draft=()
+            [[ "$status" == MITIGATED ]] && draft=(--draft)
+            gh pr create --base "$BASE" --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md" "${draft[@]}" >> "$GITHUB_STEP_SUMMARY"
+          done
