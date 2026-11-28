@@ -1,10 +1,10 @@
 # SCA fix advice on pull requests
 
-Open or update a pull request from a branch in this repository. Grype scans the proposed Juice Shop image. An AI agent reviews selected findings and posts **one comment on the same PR** with suggested fixes and checks to run. Later runs update that comment.
+Open or update a pull request from a branch in this repository. Grype scans the checked-out Juice Shop source for dependency vulnerabilities using manifests and lockfiles. An AI agent reviews selected findings and posts **one comment on the same PR** with suggested fixes and checks to run. Later runs update that comment.
 
 ```mermaid
 flowchart LR
-    PR[Open or update a PR] --> Scan[Grype scans the image]
+    PR[Open or update a PR] --> Scan[Grype scans source dependencies]
     Scan --> Triage[AI reviews findings and suggests fixes]
     Triage --> Comment[Bot updates the PR comment]
 ```
@@ -20,7 +20,7 @@ flowchart LR
 | Where | What you’ll find |
 | --- | --- |
 | **PR comment** | The affected package and version, severity, application context, suggested fixes, and checks to run before accepting a change. |
-| **Grype scan** run | Raw and normalized scan artifacts and a summary. The workflow compares the proposed image with the PR base when the scans are comparable. Otherwise PR attribution is **UNKNOWN**. |
+| **Grype scan** run | Raw and normalized scan artifacts and a summary. The workflow compares dependencies found in the proposed source tree with those found in the PR base. When the scan metadata differs, PR attribution is **UNKNOWN**. |
 | **SCA pull request review** run | The **sca-ai-review** artifact with the full assessment, dependency and lockfile evidence, import references, and remediation options. |
 
 The bot checks that the PR still points to the scanned commit before posting. Fork PRs get the Grype scan and artifacts. The AI job and comment run only for same-repository PRs. All execution runs in GitHub Actions on PR events.
@@ -39,4 +39,4 @@ Set these repository Actions variables to change the defaults.
 
 The agent uses npm inventory, static imports, and deployment metadata. It can suggest updating the dependency or its parent, replacing or removing it, defensive hardening, or asking for human review. Concrete candidate versions come from Grype. Use the suggested checks to verify compatibility and confirm the fix yourself. The bot posts advice only. It makes no commits and runs no candidate builds or tests. Grype keeps its existing `fail-build: false` setting.
 
-The image build has no OpenAI key. The AI step reads bounded evidence from the scanned Git commit, sends no raw application source, and has no application execution tool. A separate publisher job has permission to comment on the PR.
+The source scan runs without a Docker build or an OpenAI key. It covers dependencies identifiable from the checkout. The AI step reads bounded evidence from the scanned Git commit, sends no raw application source, and has no application execution tool. A separate publisher job has permission to comment on the PR.

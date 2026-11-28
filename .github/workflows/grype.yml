@@ -18,13 +18,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build Juice Shop image
-        run: docker build --tag juice-shop:grype .
-
-      - name: Scan image with Grype
+      - name: Scan PR source with Grype
         uses: anchore/scan-action@v7
         with:
-          image: juice-shop:grype
+          path: .
           output-format: json
           output-file: ${{ runner.temp }}/grype.json
           fail-build: false
@@ -55,7 +52,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download proposed image scan
+      - name: Download PR source scan
         uses: actions/download-artifact@v7
         with:
           name: grype-${{ github.sha }}
@@ -71,19 +68,13 @@ jobs:
           path: sca-base-checkout
           persist-credentials: false
 
-      - name: Build the base image
+      - name: Scan the base source
         if: steps.base-checkout.outcome == 'success'
-        id: base-build
-        continue-on-error: true
-        run: docker build --tag juice-shop:grype-base sca-base-checkout
-
-      - name: Scan the base image
-        if: steps.base-build.outcome == 'success'
         id: base-scan
         continue-on-error: true
         uses: anchore/scan-action@v7
         with:
-          image: juice-shop:grype-base
+          path: sca-base-checkout
           output-format: json
           output-file: ${{ runner.temp }}/grype-base.json
           fail-build: false
@@ -110,10 +101,10 @@ jobs:
           if [[ "$BASE_SCAN_OUTCOME" == success ]]; then
             comparison=(--base "$RUNNER_TEMP/grype-base.json" --base-commit "$BASE_SHA")
           elif [[ -n "$BASE_SHA" ]]; then
-            echo 'Base scan unavailable. See the base checkout, image build, and scan steps.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Base scan unavailable. See the base checkout and scan steps.' >> "$GITHUB_STEP_SUMMARY"
           fi
           python3 -I scripts/sca/report.py "$RUNNER_TEMP/grype.json" \
-            --commit "$GITHUB_SHA" --target juice-shop-image \
+            --commit "$GITHUB_SHA" --target juice-shop-source \
             --output "$RUNNER_TEMP/sca-findings.json" --summary "$GITHUB_STEP_SUMMARY" \
             "${comparison[@]}"
 
