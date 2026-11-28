@@ -1,6 +1,6 @@
 # Grype remediation workflows
 
-Run **Grype dependency remediation** to scan source dependencies and propose the conventional dependency update. Run **Grype alternative remediation** when that path has no fix or its candidate was rejected. Both workflows run from the repository default branch. Set the `OPENAI_API_KEY` Actions secret.
+Run **Grype dependency remediation** to scan source dependencies and propose the conventional dependency update. The alternative workflow starts automatically for each unsuccessful finding artifact when the conventional workflow completes. Each finding gets an isolated job and independent attempt history. Both workflows run from the repository default branch. Set the `OPENAI_API_KEY` Actions secret.
 
 ## Flow
 
@@ -31,7 +31,7 @@ The conventional workflow scans the checked out source tree with Grype. It group
 
 Run **Grype alternative remediation** from Actions and provide the finding JSON, initial triage and attempted changes, reviewer feedback, dependency paths, and prior test results. The remediation agent independently verifies the evidence and can change application code, dependencies, configuration, or tests. It considers alternative versions and overrides, parent upgrades, refactoring, removal or replacement, authoritative backports, and controls that remove exploitation prerequisites. It gets at most three attempts and must record the outcome of each. Tests cannot be weakened and findings cannot be suppressed.
 
-A remediation must clear the target advisory in a complete Grype source rescan. A mitigation may retain the finding only when the report says `Disposition: mitigated` and documents reduced exploitability and residual risk. Both require an independent compatibility review, dependency installation, build, lint, and passing `npm test`. The workflow uploads the patch, report, and review as an artifact for human review. It does not open, approve, or merge a PR. A mitigated finding must be reported as mitigated, with remaining exploitability and residual risk stated clearly.
+A remediation must clear the target advisory in a complete Grype source rescan. A mitigation may retain the finding only when the report says `Disposition: mitigated` and documents reduced exploitability and residual risk. Both require an independent compatibility review, dependency installation, build, lint, and passing `npm test`. The workflow uploads the patch, report, and review as an artifact for human review. Findings exhausted without a validated candidate are recorded as unresolved for escalation. The current MVP does not publish alternative candidates as PRs; a maintainer must review the artifact and open a PR. A mitigated finding must be reported as mitigated, with remaining exploitability and residual risk stated clearly.
 
 The report records root cause, alternatives and tradeoffs, selected strategy, changes, validation evidence, remaining findings, residual risk, and disposition. The separate reviewer verifies the candidate against application source and tests.
 
@@ -39,4 +39,4 @@ The report records root cause, alternatives and tradeoffs, selected strategy, ch
 
 `npm test` covers frontend, server, and API suites. These workflows do not run Cypress E2E, production container scans, or every supported Node version. Alternative candidates need those additional checks when their change affects those surfaces. Grype reports the full scan in the workflow artifacts, including vulnerabilities outside the target finding.
 
-GitHub Actions must be enabled. The conventional publisher needs the repository setting that allows Actions to create pull requests. The alternative workflow uses read-only repository permissions and publishes a candidate artifact only.
+GitHub Actions must be enabled. The conventional publisher needs the repository setting that allows Actions to create pull requests. Alternative jobs use read-only repository permissions and publish artifacts only.

@@ -237,6 +237,7 @@ jobs:
           } > "$result/body.md"
           echo 'approved=true' >> "$GITHUB_OUTPUT"
       - name: Install dependencies, build, lint, and test
+        id: verify
         if: steps.review.outputs.approved == 'true'
         run: |
           npm ci
@@ -251,6 +252,46 @@ jobs:
           name: grype-fix-${{ strategy.job-index }}
           path: ${{ runner.temp }}/grype-fix
           if-no-files-found: error
+          overwrite: true
+      - name: Capture unsuccessful finding for alternative remediation
+        if: always() && steps.review.outputs.approved != 'true'
+        env:
+          FINDING: ${{ toJSON(matrix.finding) }}
+          TRIAGE_FILE: ${{ runner.temp }}/triage.json
+          REVIEW_FILE: ${{ runner.temp }}/compatibility.json
+          PATCH: ${{ runner.temp }}/grype-fix/update.patch
+          PATCH_READY: ${{ steps.patch.outputs.ready }}
+          REVIEW_APPROVED: ${{ steps.review.outputs.approved }}
+          BUILD_RESULT: ${{ steps.verify.outcome }}
+        run: |
+          reason=REVIEW_REJECTED
+          if [[ -z "$(jq -r '.fixes | length' <<< "$FINDING")" || "$(jq -r '.fixes | length' <<< "$FINDING")" == 0 ]]; then reason=NO_FIXED_VERSION; fi
+          if [[ "$PATCH_READY" != true && "$reason" != NO_FIXED_VERSION ]]; then reason=DEPENDENCY_CONFLICT; fi
+          if [[ "$BUILD_RESULT" == failure ]]; then reason=BUILD_FAILED; fi
+          if [[ -f "$RUNNER_TEMP/grype-fix/update.patch" ]]; then cp "$PATCH" "$RUNNER_TEMP/attempt.patch"; fi
+          mkdir -p "$RUNNER_TEMP/alternative-outcome"
+          PYTHONPATH=scripts/sca python3 - "$RUNNER_TEMP/alternative-outcome/outcome.json" "$GITHUB_SHA" "$reason" "$FINDING" "$TRIAGE_FILE" "$REVIEW_FILE" <<'PYCODE'
+          import json, sys
+          from alternative_outcomes import make_outcome, write_json
+          def read(path):
+              try:
+                  return json.load(open(path, encoding='utf-8'))
+              except (OSError, ValueError):
+                  return None
+          finding=json.loads(sys.argv[4])
+          triage=read(sys.argv[5]); review=read(sys.argv[6])
+          outcome=make_outcome(finding, sys.argv[2], sys.argv[3], triage,
+                               triage.get('version') if triage else None,
+                               [sys.argv[5]], review, [])
+          write_json(sys.argv[1], outcome)
+          PYCODE
+      - name: Upload unsuccessful finding
+        if: always() && steps.review.outputs.approved != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: sca-alternative-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/alternative-outcome/outcome.json
+          if-no-files-found: ignore
           overwrite: true
 
   publish:
