@@ -29,15 +29,17 @@ the repository for:
 - Runtime, build, or development usage and the relevant call sites.
 - Whether the affected functionality is reachable and which conditions would
   need to hold for exposure.
-- The strength of the evidence, what remains uncertain, and whether an update
-  would interfere with an intentional Juice Shop training challenge.
-- Whether the evidence justifies a dependency-only fix and which Grype-listed
-  version is suitable.
+- The strength of the exposure evidence and what remains uncertain.
+- The smallest plausible Grype-listed fixed version that can be tried as a
+  direct pin or transitive override. The agent treats each finding as a
+  production security issue. Compatibility review evaluates uncertain
+  reachability and versions outside a parent package’s declared range.
+  Preserving training challenge behavior is outside the agents’ remit.
 
 The agent returns a fix decision, a candidate version, and evidence with file
 and line references. Its analysis is defensive and excludes payloads, exploit
-code, and reproduction steps. The workflow logs the evidence and stops that
-finding if the agent declines remediation.
+code, and reproduction steps. If no listed fix can be tried as a dependency-only
+update, the agent explains the blocker and the workflow stops that finding.
 
 The workflow requires an exact numeric version listed by Grype. In each npm
 project with a matching affected lockfile entry, it pins a direct dependency or
@@ -54,19 +56,20 @@ produced.
 2. **Independent review.** A second read-only Codex agent inspects the actual
    manifest and lockfile diff alongside the application’s call sites, build and
    runtime requirements, and relevant test coverage. It evaluates compatibility
-   with supported usage, preservation of intentional challenges, and gaps or
-   uncertainty in the evidence. It returns a compatibility decision and
-   supporting evidence. A rejected update ends that candidate.
+   with supported production usage and flags material risks that remain
+   unresolved. A version outside the parent’s declared range receives scrutiny.
+   The agent returns a compatibility decision and supporting evidence.
+   A rejected update ends that candidate.
 3. **Build and tests.** The workflow restricts the diff to the root and frontend
    npm manifests and lockfiles. It runs npm ci in both projects, npm run build,
-   npm run lint, npm test, and npm run rsn. The npm test command covers frontend,
+   npm run lint, and npm test. The npm test command covers frontend,
    server, and API tests. It then compares the final tracked diff with the
    reviewed patch. Every check must pass before the patch and evidence can be
    uploaded for publication.
 
 The rescan verifies the target advisory against the updated source dependency
 inventory. The compatibility review and tests provide evidence for the covered
-behavior. Container analysis, Cypress E2E, and exhaustive runtime coverage are
+behavior. Container analysis, Cypress E2E, the challenge Refactoring Safety Net, and exhaustive runtime coverage are
 outside this workflow’s verification.
 
 ## 4. Open the pull request
