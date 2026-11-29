@@ -117,8 +117,9 @@ jobs:
         run: |
           id=$(jq -r .id <<< "$FINDING")
           package=$(jq -r .package <<< "$FINDING")
-          jq -e --arg id "$id" --arg package "$package" '.matches | arrays | all(.vulnerability.id != $id or .artifact.name != $package)' "$REPORT" > /dev/null || \
-            rg -q '^Disposition: mitigated$' "$RUNNER_TEMP/alternative-report.md"
+          if ! jq -e --arg id "$id" --arg package "$package" '.matches | arrays | all(.vulnerability.id != $id or .artifact.name != $package)' "$REPORT" > /dev/null; then
+            jq -e '.status == "MITIGATED"' "$RUNNER_TEMP/result.json" > /dev/null
+          fi
           git diff --check
           git diff --binary > "$RUNNER_TEMP/candidate.patch"
       # Step purpose: Prepare independent reviewer
