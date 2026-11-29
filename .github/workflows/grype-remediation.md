@@ -23,7 +23,11 @@ flowchart TD
   N -->|Prompt: verify security effect, functionality, regressions and residual risk| O{Validation passes?}
   O -->|Yes| P[Publisher opens PR; mitigation is draft]
   O -->|No or attempts exhausted| Q[Escalation artifact for human review]
+  classDef agent fill:#fff0c2,stroke:#9a6700,stroke-width:3px,color:#24292f
+  class C,G,K,N agent
 ```
+
+**Highlighted nodes are AI agent steps.** The conventional triage agent gets read-only source, manifest, lockfile, and shell inspection tools. Its prompt asks for dependency paths, reachable application use, exposure prerequisites, and scanner-listed fixes. The conventional compatibility agent gets a read-only view of the candidate diff and source. Its prompt asks for production compatibility, runtime impact, and test evidence. The alternative agent gets a writable isolated checkout plus shell, dependency installation, build, and test tools. Its prompt asks it to verify the prior failure, compare remediation strategies, make at most three evidence-based attempts, and report structured results. A separate read-only reviewer checks the change, security effect, functionality, test evidence, and residual risk. **Human review is still required before merging.**
 
 ## Conventional workflow
 
