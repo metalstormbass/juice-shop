@@ -25,10 +25,12 @@ jobs:
       head: ${{ steps.target.outputs.head }}
       merge: ${{ steps.target.outputs.merge }}
     steps:
+      # Step purpose: actions/checkout@v6
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
+      # Step purpose: Verify current PR and fetch commit objects
       - name: Verify current PR and fetch commit objects
         id: target
         env:
@@ -59,6 +61,7 @@ jobs:
           [[ "$(git -C "$RUNNER_TEMP/sca-source" rev-parse FETCH_HEAD)" == "$merge" ]]
           printf 'pr=%s\nhead=%s\nmerge=%s\nbase=%s\n' "$PR" "$HEAD_SHA" "$merge" "$base" >> "$GITHUB_OUTPUT"
 
+      # Step purpose: actions/download-artifact@v7
       - uses: actions/download-artifact@v7
         if: steps.target.outputs.pr != ''
         with:
@@ -66,15 +69,18 @@ jobs:
           path: ${{ runner.temp }}/sca-input
           github-token: ${{ github.token }}
           run-id: ${{ github.event.workflow_run.id }}
+      # Step purpose: actions/setup-python@v6
       - uses: actions/setup-python@v6
         if: steps.target.outputs.pr != ''
         with:
           python-version: '3.12'
+      # Step purpose: Install AI dependencies and test review contracts
       - name: Install AI dependencies and test review contracts
         if: steps.target.outputs.pr != ''
         run: |
           python -m pip install -r scripts/sca/requirements-ai.txt
           PYTHONPATH=scripts/sca python -B -m unittest discover -s scripts/sca/ai_tests
+      # Step purpose: Triage findings and recommend fixes
       - name: Triage findings and recommend fixes
         if: steps.target.outputs.pr != ''
         env:
@@ -89,6 +95,7 @@ jobs:
           python -E -s -B "$GITHUB_WORKSPACE/scripts/sca/ai_review.py" "$RUNNER_TEMP/sca-input/sca-findings.json" \
             --output "$RUNNER_TEMP/sca-ai-review.json" --commit "$MERGE_SHA" --base-commit "$BASE_SHA" \
             --model "$SCA_MODEL" --limit "$SCA_LIMIT" --severity "$SCA_SEVERITY"
+      # Step purpose: actions/upload-artifact@v7
       - uses: actions/upload-artifact@v7
         if: steps.target.outputs.pr != ''
         with:
@@ -108,19 +115,23 @@ jobs:
     concurrency:
       group: sca-pr-comment-${{ needs.triage.outputs.pr }}
     steps:
+      # Step purpose: actions/checkout@v6
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      # Step purpose: actions/download-artifact@v7
       - uses: actions/download-artifact@v7
         with:
           name: sca-ai-review
           path: ${{ runner.temp }}/sca-output
+      # Step purpose: Format review comment
       - name: Format review comment
         env:
           MERGE_SHA: ${{ needs.triage.outputs.merge }}
         run: |
           python3 -I -B scripts/sca/pr_comment.py "$RUNNER_TEMP/sca-output/sca-ai-review.json" \
             "$MERGE_SHA" > "$RUNNER_TEMP/sca-pr-comment.json"
+      # Step purpose: Update PR with fix information
       - name: Update PR with fix information
         env:
           GH_TOKEN: ${{ github.token }}

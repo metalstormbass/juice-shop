@@ -26,9 +26,11 @@ jobs:
     outputs:
       findings: ${{ steps.findings.outputs.findings }}
     steps:
+      # Step purpose: actions/checkout@v6
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      # Step purpose: Scan source dependencies
       - name: Scan source dependencies
         id: grype
         uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7
@@ -37,6 +39,7 @@ jobs:
           grype-version: ${{ env.GRYPE_VERSION }}
           output-format: json
           fail-build: false
+      # Step purpose: Group critical npm findings by advisory and package
       - name: Group critical npm findings by advisory and package
         id: findings
         env:
@@ -69,9 +72,11 @@ jobs:
       matrix:
         finding: ${{ fromJSON(needs.scan.outputs.findings) }}
     steps:
+      # Step purpose: actions/checkout@v6
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      # Step purpose: Prepare triage
       - name: Prepare triage
         env:
           FINDING: ${{ toJSON(matrix.finding) }}
@@ -92,6 +97,7 @@ jobs:
           The finding follows as JSON:
           PROMPT
           printf '%s\n' "$FINDING" >> "$RUNNER_TEMP/triage.md"
+      # Step purpose: Triage and enrich
       - name: Triage and enrich
         uses: openai/codex-action@4aac6da4b686168e147798ca841cf64ff0f027b8
         with:
@@ -101,6 +107,7 @@ jobs:
           output-file: ${{ runner.temp }}/triage.json
           output-schema: |
             {"type":"object","properties":{"fix":{"type":"boolean"},"version":{"type":"string"},"evidence":{"type":"string"}},"required":["fix","version","evidence"],"additionalProperties":false}
+      # Step purpose: Prepare dependency update
       - name: Prepare dependency update
         id: patch
         env:
@@ -159,6 +166,7 @@ jobs:
             exit 0
           fi
           echo 'ready=true' >> "$GITHUB_OUTPUT"
+      # Step purpose: Verify the advisory clears after the update
       - name: Verify the advisory clears after the update
         id: rescan
         if: steps.patch.outputs.ready == 'true'
@@ -168,6 +176,7 @@ jobs:
           grype-version: ${{ env.GRYPE_VERSION }}
           output-format: json
           fail-build: false
+      # Step purpose: Prepare compatibility review
       - name: Prepare compatibility review
         if: steps.patch.outputs.ready == 'true'
         env:
@@ -198,6 +207,7 @@ jobs:
           # Reuse the first agent's running proxy. Only its configuration directory changes.
           install -m 400 "$HOME/.codex/$GITHUB_RUN_ID.json" \
             "$RUNNER_TEMP/grype-review-codex/$GITHUB_RUN_ID.json"
+      # Step purpose: Independently review compatibility
       - name: Independently review compatibility
         if: steps.patch.outputs.ready == 'true'
         uses: openai/codex-action@4aac6da4b686168e147798ca841cf64ff0f027b8
@@ -210,6 +220,7 @@ jobs:
           output-file: ${{ runner.temp }}/compatibility.json
           output-schema: |
             {"type":"object","properties":{"compatible":{"type":"boolean"},"evidence":{"type":"string"}},"required":["compatible","evidence"],"additionalProperties":false}
+      # Step purpose: Record the reviewed patch
       - name: Record the reviewed patch
         id: review
         if: steps.patch.outputs.ready == 'true'
@@ -236,6 +247,7 @@ jobs:
             jq -r '.evidence' "$review"
           } > "$result/body.md"
           echo 'approved=true' >> "$GITHUB_OUTPUT"
+      # Step purpose: Install dependencies, build, lint, and test
       - name: Install dependencies, build, lint, and test
         id: verify
         if: steps.review.outputs.approved == 'true'
@@ -245,6 +257,7 @@ jobs:
           npm run lint
           npm test
           git diff --binary | cmp - "$RUNNER_TEMP/grype-fix/update.patch"
+      # Step purpose: Upload validated fix
       - name: Upload validated fix
         if: steps.review.outputs.approved == 'true'
         uses: actions/upload-artifact@v7
@@ -253,6 +266,7 @@ jobs:
           path: ${{ runner.temp }}/grype-fix
           if-no-files-found: error
           overwrite: true
+      # Step purpose: Capture unsuccessful finding for alternative remediation
       - name: Capture unsuccessful finding for alternative remediation
         if: always() && steps.review.outputs.approved != 'true'
         env:
@@ -285,6 +299,7 @@ jobs:
                                [sys.argv[5]], review, [])
           write_json(sys.argv[1], outcome)
           PYCODE
+      # Step purpose: Upload unsuccessful finding
       - name: Upload unsuccessful finding
         if: always() && steps.review.outputs.approved != 'true'
         uses: actions/upload-artifact@v7
@@ -303,11 +318,14 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      # Step purpose: actions/checkout@v6
       - uses: actions/checkout@v6
+      # Step purpose: actions/download-artifact@v7
       - uses: actions/download-artifact@v7
         with:
           pattern: grype-fix-*
           path: ${{ runner.temp }}/grype-fixes
+      # Step purpose: Open one PR per validated finding
       - name: Open one PR per validated finding
         env:
           GH_TOKEN: ${{ github.token }}

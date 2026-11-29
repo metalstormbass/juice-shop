@@ -14,10 +14,12 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
+      # Step purpose: actions/checkout@v6
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
+      # Step purpose: Scan PR source with Grype
       - name: Scan PR source with Grype
         uses: anchore/scan-action@v7
         with:
@@ -26,6 +28,7 @@ jobs:
           output-file: ${{ runner.temp }}/grype.json
           fail-build: false
 
+      # Step purpose: Upload Grype results
       - name: Upload Grype results
         uses: actions/upload-artifact@v7
         with:
@@ -34,6 +37,7 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+      # Step purpose: Summarize Grype results
       - name: Summarize Grype results
         shell: bash
         env:
@@ -48,16 +52,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      # Step purpose: actions/checkout@v6
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
+      # Step purpose: Download PR source scan
       - name: Download PR source scan
         uses: actions/download-artifact@v7
         with:
           name: grype-${{ github.sha }}
           path: ${{ runner.temp }}
 
+      # Step purpose: Check out the PR base
       - name: Check out the PR base
         if: github.event_name == 'pull_request'
         id: base-checkout
@@ -68,6 +75,7 @@ jobs:
           path: sca-base-checkout
           persist-credentials: false
 
+      # Step purpose: Scan the base source
       - name: Scan the base source
         if: steps.base-checkout.outcome == 'success'
         id: base-scan
@@ -79,6 +87,7 @@ jobs:
           output-file: ${{ runner.temp }}/grype-base.json
           fail-build: false
 
+      # Step purpose: Upload base scan
       - name: Upload base scan
         if: steps.base-scan.outcome == 'success'
         uses: actions/upload-artifact@v7
@@ -88,9 +97,11 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+      # Step purpose: Test the reporting implementation
       - name: Test the reporting implementation
         run: python3 -B -m unittest discover -s scripts/sca
 
+      # Step purpose: Generate SCA review
       - name: Generate SCA review
         shell: bash
         env:
@@ -108,6 +119,7 @@ jobs:
             --output "$RUNNER_TEMP/sca-findings.json" --summary "$GITHUB_STEP_SUMMARY" \
             "${comparison[@]}"
 
+      # Step purpose: Upload normalized findings
       - name: Upload normalized findings
         uses: actions/upload-artifact@v7
         with:
