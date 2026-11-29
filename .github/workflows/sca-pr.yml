@@ -80,7 +80,9 @@ jobs:
         run: |
           python -m pip install -r scripts/sca/requirements-ai.txt
           PYTHONPATH=scripts/sca python -B -m unittest discover -s scripts/sca/ai_tests
-      # Step purpose: Triage findings and recommend fixes
+      # Agent: read-only SCA triage agent for findings newly introduced by the pull request.
+      # Prompt focus: inspect repository evidence and recommend bounded dependency remediation options with citations.
+      # Output is attached to the PR for maintainer review; this step does not edit source or create a fix commit.
       - name: Triage findings and recommend fixes
         if: steps.target.outputs.pr != ''
         env:

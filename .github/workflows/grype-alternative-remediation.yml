@@ -64,14 +64,19 @@ jobs:
       # Step purpose: Install locked dependencies
       - name: Install locked dependencies
         run: npm ci
-      # Step purpose: Prepare case file
+      # Convert the per-finding outcome artifact into the agent’s case file.
+      # The case includes the original Grype record, failure reason, triage, attempted change, reviewer feedback, dependency context, and commit SHA.
       - name: Prepare case file
         env:
           OUTCOME: ${{ toJSON(matrix.outcome) }}
         run: |
           printf '%s\n' "$OUTCOME" > case.json
           test -s case.json
-      # Step purpose: Alternative remediation, maximum three attempts
+      # Agent: writable Codex remediation agent in a clean checkout of the original finding commit.
+      # Tools: repository source, manifests, lockfiles, installed dependencies, shell, build and test commands.
+      # Prompt: independently verify the failed attempt, inspect dependency and application paths, then compare versions, overrides, parent upgrades, refactors, removals, replacements, upstream patches, and controls.
+      # Bound: no more than three sequential attempts. Keep attempt history and stop on unresolved evidence or failed validation.
+      # Output: structured status, validation evidence, residual risk, readable report, and an escalation report when no candidate is acceptable.
       - name: Alternative remediation, maximum three attempts
         uses: openai/codex-action@4aac6da4b686168e147798ca841cf64ff0f027b8
         with:
@@ -108,7 +113,9 @@ jobs:
           grype-version: v0.121.3
           output-format: json
           fail-build: false
-      # Step purpose: Check target advisory and capture patch
+      # Compare the complete source rescan with the target advisory and package.
+      # A remediation must clear the target. A mitigation may retain it only when the structured agent result explicitly says MITIGATED.
+      # Save the exact candidate diff for independent review and later publication.
       - name: Check target advisory and capture patch
         if: steps.candidate.outputs.candidate == 'true'
         env:
@@ -129,7 +136,10 @@ jobs:
           mkdir -m 700 "$RUNNER_TEMP/grype-review-codex"
           install -m 400 "$HOME/.codex/$GITHUB_RUN_ID.json" \
             "$RUNNER_TEMP/grype-review-codex/$GITHUB_RUN_ID.json"
-      # Step purpose: Independent compatibility review
+      # Agent: separate read-only Codex reviewer. It does not inherit write permissions or the remediation agent’s conclusions as trusted evidence.
+      # Tools: candidate diff, source tree, structured remediation report, and test outputs.
+      # Prompt: verify the security effect, functional behavior, runtime compatibility, test coverage, new risks, and residual exposure.
+      # Output: strict JSON approval plus evidence. Approval cannot override the required scan, build, lint, or test gates.
       - name: Independent compatibility review
         if: steps.candidate.outputs.candidate == 'true'
         uses: openai/codex-action@4aac6da4b686168e147798ca841cf64ff0f027b8
@@ -142,7 +152,8 @@ jobs:
           output-file: ${{ runner.temp }}/review.json
           output-schema: |
             {"type":"object","properties":{"approve":{"type":"boolean"},"evidence":{"type":"string"}},"required":["approve","evidence"],"additionalProperties":false}
-      # Step purpose: Verify candidate
+      # Enforce reviewer approval and mandatory installation, build, lint, and application-test success.
+      # Confirm the tested worktree still matches the reviewed patch before it can become a PR artifact.
       - name: Verify candidate
         if: steps.candidate.outputs.candidate == 'true'
         env:
@@ -164,7 +175,7 @@ jobs:
           cp "$RUNNER_TEMP/review.json" "$RUNNER_TEMP/candidate/review.json"
           cp "$RUNNER_TEMP/case.json" "$RUNNER_TEMP/candidate/finding.json"
           cp "$RUNNER_TEMP/result.json" "$RUNNER_TEMP/candidate/result.json"
-      # Step purpose: Preserve escalation report
+      # Retain the finding, attempts, structured result, and human-readable escalation even when no candidate is created.
       - name: Preserve escalation report
         if: always() && steps.candidate.outputs.candidate != 'true'
         run: |

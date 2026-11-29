@@ -97,7 +97,9 @@ jobs:
           The finding follows as JSON:
           PROMPT
           printf '%s\n' "$FINDING" >> "$RUNNER_TEMP/triage.md"
-      # Step purpose: Triage and enrich
+      # Agent: read-only Codex triage. It receives one Grype finding plus the checked-out source, manifests, and lockfiles.
+      # Prompt focus: trace direct and transitive dependency paths, application call sites, runtime reachability, exposure prerequisites, and scanner-listed fixed versions.
+      # Output: structured fix decision, candidate version, and cited evidence. A declined fix or failed later gate is captured for the alternative workflow.
       - name: Triage and enrich
         uses: openai/codex-action@4aac6da4b686168e147798ca841cf64ff0f027b8
         with:
@@ -266,7 +268,9 @@ jobs:
           path: ${{ runner.temp }}/grype-fix
           if-no-files-found: error
           overwrite: true
-      # Step purpose: Capture unsuccessful finding for alternative remediation
+      # Capture one machine-readable handoff per finding whenever conventional remediation did not pass.
+      # Preserve the finding, commit, triage, proposed version, reviewer feedback, and available patch context.
+      # The workflow_run consumer uses this artifact even when sibling findings succeed.
       - name: Capture unsuccessful finding for alternative remediation
         if: always() && steps.review.outputs.approved != 'true'
         env:
